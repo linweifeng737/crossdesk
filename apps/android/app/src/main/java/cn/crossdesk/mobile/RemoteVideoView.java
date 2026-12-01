@@ -160,13 +160,23 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
         // Keep input in container coordinates so transforms never move its hit area.
         addView(cursor, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
         gestures = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
-            @Override public boolean onDown(MotionEvent e) { return point(e); }
+            @Override public boolean onDown(MotionEvent e) { return panWhileZoomed(e) ? true : point(e); }
             @Override public boolean onSingleTapUp(MotionEvent e) {
                 if (!twoFinger && !suppressPointerGesture() && point(e)) cursor.performClick(); return true;
             }
             @Override public void onLongPress(MotionEvent e) { if (!twoFinger && !dragging && !suppressPointerGesture() && point(e)) click(3, 4); }
             @Override public boolean onScroll(MotionEvent first, MotionEvent current, float dx, float dy) {
                 if (twoFinger) return true;
+                // 放大后单指拖动＝拖着画面走，不再对远端做按下拖动。
+                if (panWhileZoomed(current)) {
+                    viewport.panBy(-dx, -dy);
+                    if (virtualMouse != null) {
+                        virtualX = viewport.normalizedX(virtualMouse.getTranslationX());
+                        virtualY = viewport.normalizedY(virtualMouse.getTranslationY() - virtualMouse.pointerLift);
+                    }
+                    applyViewport();
+                    return true;
+                }
                 if (!usesRelativeMotion(current) && !dragging && !suppressPointerGesture()) {
                     if (!point(first)) return true;
                     mouseInput.gestureLeft(true); dragging = true;
@@ -388,6 +398,12 @@ final class RemoteVideoView extends FrameLayout implements SurfaceHolder.Callbac
             }
         }
         return true;
+    }
+    /** 放大画面后，单指拖动改为平移画面；此时操作远端请用虚拟鼠标。 */
+    private boolean fingerPanWhenZoomed = true;
+    private boolean panWhileZoomed(MotionEvent event) {
+        return fingerPanWhenZoomed && viewport.isZoomed() && !usesRelativeMotion(event)
+                && !suppressPointerGesture();
     }
     private boolean touch(MotionEvent e) {
         if (isMouse(e)) return hardwareMouse(e);
